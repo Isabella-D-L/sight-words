@@ -241,9 +241,9 @@ async function sayNeed(){
 }
 function smic(){
   if(!D||run.locked)return;const mic=$('#mic'),tok=TOK;
-  stopSp();run.listening=true;run.hear='';run.err='';run.retry=0;run.retrying=false;$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening…';
+  stopSp();run.listening=true;run.hear='';run.err='';run.retry=0;run.retrying=false;run.t0=Date.now();$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening… take your time';
   clearTimeout(run.tm);
-  D.start().then(()=>{run.tm=setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},9000)}).catch(e=>{
+  D.start().then(()=>{run.tm=setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},14000)}).catch(e=>{
     run.listening=false;mic.classList.remove('on');
     if(e&&/not_granted/.test(String(e.message||e.reason||e)))$('#hint').textContent='Mic is off. Read it out loud, and a grown-up can tap ✅.';
     else $('#hint').textContent='Tap the microphone and try again.';
@@ -275,12 +275,13 @@ function initDictation(){
   D.onState(({state,reason})=>{
     if(!live())return;
     if(state==='listening'){$('#hint').textContent='🎤 Say it now!';return}
-    if(state==='error'){run.err=reason;
-      if(reason==='aborted'&&!run.hear&&run.retry<2){run.retry++;run.retrying=true;
-        setTimeout(()=>{run.retrying=false;if(live())D.start().catch(()=>{run.listening=false;$('#hint').textContent='Tap 🎤 and try again.'})},350)}
-      return}
+    if(state==='error'){run.err=reason;return}
     if(state==='idle'){
       if(run.retrying)return;
+      if(!run.hear&&Date.now()-run.t0<13000&&run.retry<10&&!/not-allowed/.test(run.err||'')){
+        run.retry++;run.retrying=true;
+        setTimeout(()=>{run.retrying=false;if(live())D.start().catch(()=>{run.listening=false;$('#hint').textContent='Tap 🎤 and try again.'})},250);
+        return}
       const m=$('#mic');m&&m.classList.remove('on');run.listening=false;
       if(judge(run.cur,run.hear||'',false))sayWin();
       else if(!run.hear){$('#hint').textContent=run.err==='aborted'?'The phone mic got interrupted. Tap 🎤 again!':"I didn't hear anything. Tap 🎤 and try again!";const h=$('#heard');if(h)h.textContent=run.err?'(mic said: '+run.err+')':''}
