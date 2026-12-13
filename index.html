@@ -226,7 +226,7 @@ async function sayWin(){
   if(run.locked)return;run.locked=true;run.listening=false;const tok=TOK,w=run.cur;
   try{D&&D.stop()}catch(e){}
   record(w,run.hints);if(run.hints===0){run.stars++;S.stars++;save()}
-  burst($('.flash'));stopSp();$('#hint').textContent='⭐ You read it!';await sp(pick(PRAISE),.9);if(tok!==TOK)return;await say(w);if(tok!==TOK)return;await sleep(500);if(tok!==TOK)return;run.i++;nextRound();
+  burst($('.flash'));stopSp();$('#hint').textContent='⭐ You read it!';if(S.quiet){await sleep(1400)}else{await sp(pick(PRAISE),.9);if(tok!==TOK)return;await say(w);if(tok!==TOK)return;await sleep(500)}if(tok!==TOK)return;run.i++;nextRound();
 }
 async function sayNeed(){
   if(run.locked)return;run.listening=false;try{D&&D.stop()}catch(e){}
@@ -241,8 +241,9 @@ async function sayNeed(){
 }
 function smic(){
   if(!D||run.locked)return;const mic=$('#mic'),tok=TOK;
-  stopSp();run.listening=true;run.hear='';run.err='';$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening…';
-  D.start().then(()=>{setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},8000)}).catch(e=>{
+  stopSp();run.listening=true;run.hear='';run.err='';run.retry=0;run.retrying=false;$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening…';
+  clearTimeout(run.tm);
+  D.start().then(()=>{run.tm=setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},9000)}).catch(e=>{
     run.listening=false;mic.classList.remove('on');
     if(e&&/not_granted/.test(String(e.message||e.reason||e)))$('#hint').textContent='Mic is off. Read it out loud, and a grown-up can tap ✅.';
     else $('#hint').textContent='Tap the microphone and try again.';
@@ -252,8 +253,8 @@ function makeD(SR){
   let rec=null,hp=()=>{},hf=()=>{},hs=()=>{};
   return{
     start(){return new Promise((res,rej)=>{
-      try{rec&&(rec.onend=rec.onresult=rec.onerror=null,rec.abort())}catch(e){}
-      const me=new SR();rec=me;me.lang='en-US';me.interimResults=true;me.maxAlternatives=5;me.continuous=true;
+      if(rec){rec.onend=rec.onresult=rec.onerror=rec.onaudiostart=null}
+      const me=new SR();rec=me;me.lang='en-US';me.interimResults=true;me.maxAlternatives=5;me.continuous=false;
       me.onaudiostart=()=>{if(rec===me)hs({state:'listening'})};
       me.onresult=e=>{if(rec!==me)return;for(let k=e.resultIndex;k<e.results.length;k++){const r=e.results[k];const txt=[...r].map(a=>a.transcript).join(' ');(r.isFinal?hf:hp)({text:txt,shown:r[0].transcript})}};
       me.onend=()=>{if(rec===me)hs({state:'idle',reason:'stopped'})};
@@ -274,11 +275,15 @@ function initDictation(){
   D.onState(({state,reason})=>{
     if(!live())return;
     if(state==='listening'){$('#hint').textContent='🎤 Say it now!';return}
-    if(state==='error'){run.err=reason;return}
+    if(state==='error'){run.err=reason;
+      if(reason==='aborted'&&!run.hear&&run.retry<2){run.retry++;run.retrying=true;
+        setTimeout(()=>{run.retrying=false;if(live())D.start().catch(()=>{run.listening=false;$('#hint').textContent='Tap 🎤 and try again.'})},350)}
+      return}
     if(state==='idle'){
+      if(run.retrying)return;
       const m=$('#mic');m&&m.classList.remove('on');run.listening=false;
       if(judge(run.cur,run.hear||'',false))sayWin();
-      else if(!run.hear){$('#hint').textContent="I didn't hear anything. Tap 🎤 and try again!";const h=$('#heard');if(h)h.textContent=run.err?'(mic said: '+run.err+')':''}
+      else if(!run.hear){$('#hint').textContent=run.err==='aborted'?'The phone mic got interrupted. Tap 🎤 again!':"I didn't hear anything. Tap 🎤 and try again!";const h=$('#heard');if(h)h.textContent=run.err?'(mic said: '+run.err+')':''}
       else sayNeed();
     }
   });
@@ -401,7 +406,8 @@ function parent(){
 function settings(msg){
   modal(`<h2>Words (${S.words.length})</h2>One word per line, or separated by commas.
   <textarea id="wl">${S.words.join('\n')}</textarea>
-  <label><input type="checkbox" id="caps" ${S.caps?'checked':''}> Show with a capital first letter (The)</label>
+  <label><input type="checkbox" id="caps" ${S.caps?'checked':''}> Show with a capital first letter (The)</label><br>
+  <label><input type="checkbox" id="quiet" data-act="quiet" ${S.quiet?'checked':''}> Quiet Say mode: no spoken praise (try this if the mic keeps cutting out)</label>
   <div class="row"><button class="pill pri" data-act="psave">Save words</button></div>
   <b>Add a ready-made list</b>
   <div class="row"><button class="pill" data-act="plist" data-l="0">Fry 1–25</button><button class="pill" data-act="plist" data-l="1">Fry 26–50</button><button class="pill" data-act="plist" data-l="2">Fry 51–75</button><button class="pill" data-act="plist" data-l="3">Fry 76–100</button></div>
@@ -419,6 +425,7 @@ document.addEventListener('click',e=>{
     case'learn':learn();break;
     case'find':case'build':case'say':startRun(a);break;
     case'src':S.src=b.dataset.v;S.newWeek=false;save();home();break;
+    case'quiet':S.quiet=b.checked;save();break;
     case'smic':smic();break;
     case'sgood':sayWin();break;
     case'sneed':sayNeed();break;
