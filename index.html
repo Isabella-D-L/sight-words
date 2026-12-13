@@ -75,6 +75,7 @@ mark{background:var(--y);border-radius:1vmin;padding:0 .8vmin;color:var(--ink)}
 .tile.glow{animation:pulse .9s infinite alternate;background:#FFF1C4}
 @keyframes shake{25%{transform:translateX(-1.4vmin)}75%{transform:translateX(1.4vmin)}}
 .src{display:flex;gap:1.4vmin;margin:0 0 2.4vmin;flex-wrap:wrap;justify-content:center}.src button{padding:1.2vmin 3vmin;border-radius:99px;background:#fff;font-size:clamp(15px,3vmin,26px);border:.5vmin solid #d8d3ea}.src button.sel{background:var(--p);color:#fff;border-color:var(--p)}
+.heard{min-height:4vmin;font-size:clamp(14px,2.8vmin,24px);opacity:.65;font-style:italic}
 .b4{background:var(--y);color:var(--ink)}
 .mic{width:20vmin;height:20vmin;border-radius:50%;background:var(--c);font-size:clamp(40px,10vmin,90px);box-shadow:0 1vmin 0 #0003}
 .mic.on{animation:pulse .8s infinite alternate;background:var(--g)}
@@ -101,9 +102,9 @@ const FRY=[
  "will up other about out many then them these so some her would make like him into time has look two more write go see number".split(" "),
  "no way could people my than first water been call who oil its now find long down day did get come made may part".split(" ")];
 const PRIMER="all am are at ate be black brown but came did do eat four get good have he into like must new no now on our out please pretty ran ride saw say she so soon that there they this too under want was well went what white who will with yes".split(" ");
-const ALT={a:["uh","eh","ay"],the:["thee","duh","da","a"],to:["too","two"],two:["to","too"],are:["r","our","art"],in:["inn","n"],an:["and","on","en"],it:["eat"],on:["own","an","one"],at:["that","it"],but:["bat","boot","bud"],not:["knot","nut"],can:["khan","con","ken"],and:["an","end"],i:["eye","aye"],one:["won"],for:["four"],four:["for"],see:["sea","c"],be:["bee","b"],we:["wee"],there:["their"],by:["buy","bye"],no:["know"],too:["to","two"],said:["set","sad"],you:["u","ewe"],is:["its","his"],if:["f"]};
+const ALT={a:["uh","eh","ay","ah","hey","huh","i","8"],the:["thee","duh","da","a"],to:["too","two"],two:["to","too"],are:["r","our","art"],in:["inn","n"],an:["and","on","en"],it:["eat"],on:["own","an","one"],at:["that","it"],but:["bat","boot","bud"],not:["knot","nut"],can:["khan","con","ken","kin","cam","kan"],and:["an","end"],i:["eye","aye"],one:["won"],for:["four"],four:["for"],see:["sea","c"],be:["bee","b"],we:["wee"],there:["their"],by:["buy","bye"],no:["know"],too:["to","two"],said:["set","sad"],you:["u","ewe"],is:["its","his"],if:["f"]};
 const SAY={a:"uh",an:"ann"};
-const LN={a:"ay",b:"bee",c:"see",d:"dee",e:"ee",f:"eff",g:"jee",h:"aitch",i:"eye",j:"jay",k:"kay",l:"ell",m:"em",n:"en",o:"oh",p:"pee",q:"cue",r:"are",s:"ess",t:"tee",u:"you",v:"vee",w:"double you",x:"ex",y:"why",z:"zee"};
+const LN={a:"A",b:"bee",c:"see",d:"dee",e:"ee",f:"eff",g:"jee",h:"aitch",i:"eye",j:"jay",k:"kay",l:"ell",m:"em",n:"en",o:"oh",p:"pee",q:"cue",r:"are",s:"ess",t:"tee",u:"you",v:"vee",w:"double you",x:"ex",y:"why",z:"zee"};
 const DEFAULT="in but an the it a not can to are on if and at".split(" ");
 const DOLCH="a and away big blue can come down find for funny go help here i in is it jump little look make me my not one play red run said see the three to two up we where yellow you".split(" ");
 const PRAISE=["Great job!","You got it!","Awesome!","Yes! Nice work!","Super reading!","Way to go!"];
@@ -200,13 +201,23 @@ function nextRound(){if(run.i>=run.queue.length)return done();run.mode==='find'?
 
 /* Say the word (mic when available, grown-up check always) */
 let D=null;
-function heard(w,txt){const t=txt.toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);const ok=[w,...(ALT[w]||[])];return t.some(x=>ok.includes(x))}
+const lev=(a,b)=>{const m=a.length,n=b.length,d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);for(let j=1;j<=n;j++)d[0][j]=j;for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]};
+const toks=txt=>String(txt).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);
+const simW=(c,t)=>t===c?1:(ALT[c]||[]).includes(t)?.85:1-lev(c,t)/Math.max(c.length,t.length);
+/* closed vocabulary: she is reading one of her own words, so ask "is the target the closest match?" */
+function judge(w,txt,strong){
+  const t=toks(txt);if(!t.length)return false;
+  const best=c=>Math.max(...t.map(x=>simW(c,x)));
+  const mine=best(w),others=Math.max(0,...[...new Set(WORDS())].filter(c=>c!==w).map(best));
+  return mine>=(strong?.85:.5)&&mine>=others;
+}
 function sayQ(){
   const tok=++TOK;stopSp();const w=run.queue[run.i];run.cur=w;run.hints=0;run.locked=false;run.listening=false;
   app.innerHTML=`${bar('Say the Word',dots())}
   <div class="stage">
     <div class="card flash" style="min-height:30vmin;font-size:clamp(70px,20vmin,200px)"><span class="w">${wordHTML(w)}</span></div>
     <div class="hintbox" id="hint">${D?'Tap the microphone and read it!':'Read the word out loud!'}</div>
+    <div class="heard" id="heard"></div>
     <div class="row">${D?'<button class="mic" id="mic" data-act="smic">🎤</button>':''}<button class="pill" data-act="fhear">👂 Hear it</button></div>
     <div class="gu"><span>Grown-up check</span><button class="pill" data-act="sgood">✅ She said it</button><button class="pill" data-act="sneed">🔁 Needs help</button></div>
   </div>`;
@@ -230,7 +241,7 @@ async function sayNeed(){
 }
 function smic(){
   if(!D||run.locked)return;const mic=$('#mic'),tok=TOK;
-  stopSp();run.listening=true;mic.classList.add('on');$('#hint').textContent='👂 Listening…';
+  stopSp();run.listening=true;run.hear='';$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening…';
   D.start().then(()=>{setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},6000)}).catch(e=>{
     run.listening=false;mic.classList.remove('on');
     if(e&&/not_granted/.test(String(e.message||e.reason||e)))$('#hint').textContent='Mic is off. Read it out loud, and a grown-up can tap ✅.';
@@ -242,7 +253,7 @@ function makeD(SR){
   return{
     start(){return new Promise((res,rej)=>{
       rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=3;rec.continuous=false;
-      rec.onresult=e=>{for(let k=e.resultIndex;k<e.results.length;k++){const r=e.results[k];const txt=[...r].map(a=>a.transcript).join(' ');(r.isFinal?hf:hp)({text:txt})}};
+      rec.onresult=e=>{for(let k=e.resultIndex;k<e.results.length;k++){const r=e.results[k];const txt=[...r].map(a=>a.transcript).join(' ');(r.isFinal?hf:hp)({text:txt,shown:r[0].transcript})}};
       rec.onend=()=>hs({state:'idle',reason:'stopped'});
       rec.onerror=ev=>{if(ev.error==='not-allowed'||ev.error==='service-not-allowed')rej(new Error('not_granted'))};
       try{rec.start();res()}catch(err){rej(err)}
@@ -254,9 +265,15 @@ function makeD(SR){
 function initDictation(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
   D=makeD(SR);
-  const chk=t=>{if(run&&run.mode==='say'&&run.listening&&!run.locked&&heard(run.cur,t||''))sayWin()};
-  D.onPartial(({text})=>chk(text));D.onFinal(({text})=>chk(text));
-  D.onState(({state})=>{if(state==='idle'&&run&&run.mode==='say'&&run.listening&&!run.locked){const m=$('#mic');m&&m.classList.remove('on');run.listening=false;sayNeed()}});
+  const live=()=>run&&run.mode==='say'&&run.listening&&!run.locked;
+  const upd=(e,strong)=>{if(!live())return;run.hear=e.text||'';const h=$('#heard');if(h)h.textContent=e.shown?'I heard: “'+e.shown+'”':'';if(judge(run.cur,run.hear,strong))sayWin()};
+  D.onPartial(e=>upd(e,true));D.onFinal(e=>upd(e,false));
+  D.onState(({state})=>{if(state==='idle'&&live()){
+    const m=$('#mic');m&&m.classList.remove('on');run.listening=false;
+    if(judge(run.cur,run.hear||'',false))sayWin();
+    else if(!run.hear){$('#hint').textContent="I didn't hear anything. Tap 🎤 and try again!"}
+    else sayNeed();
+  }});
 }
 const dots=()=>`<span class="dots">${run.queue.map((_,k)=>`<i class="${k<run.i?'dn':k===run.i?'cur':''}"></i>`).join('')}</span>`;
 
