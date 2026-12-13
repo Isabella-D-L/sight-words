@@ -241,8 +241,8 @@ async function sayNeed(){
 }
 function smic(){
   if(!D||run.locked)return;const mic=$('#mic'),tok=TOK;
-  stopSp();run.listening=true;run.hear='';$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening…';
-  D.start().then(()=>{setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},6000)}).catch(e=>{
+  stopSp();run.listening=true;run.hear='';run.err='';$('#heard').textContent='';mic.classList.add('on');$('#hint').textContent='👂 Listening…';
+  D.start().then(()=>{setTimeout(()=>{if(tok===TOK&&run.listening){try{D.stop()}catch(e){}}},8000)}).catch(e=>{
     run.listening=false;mic.classList.remove('on');
     if(e&&/not_granted/.test(String(e.message||e.reason||e)))$('#hint').textContent='Mic is off. Read it out loud, and a grown-up can tap ✅.';
     else $('#hint').textContent='Tap the microphone and try again.';
@@ -252,11 +252,13 @@ function makeD(SR){
   let rec=null,hp=()=>{},hf=()=>{},hs=()=>{};
   return{
     start(){return new Promise((res,rej)=>{
-      rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.maxAlternatives=3;rec.continuous=false;
-      rec.onresult=e=>{for(let k=e.resultIndex;k<e.results.length;k++){const r=e.results[k];const txt=[...r].map(a=>a.transcript).join(' ');(r.isFinal?hf:hp)({text:txt,shown:r[0].transcript})}};
-      rec.onend=()=>hs({state:'idle',reason:'stopped'});
-      rec.onerror=ev=>{if(ev.error==='not-allowed'||ev.error==='service-not-allowed')rej(new Error('not_granted'))};
-      try{rec.start();res()}catch(err){rej(err)}
+      try{rec&&(rec.onend=rec.onresult=rec.onerror=null,rec.abort())}catch(e){}
+      const me=new SR();rec=me;me.lang='en-US';me.interimResults=true;me.maxAlternatives=5;me.continuous=true;
+      me.onaudiostart=()=>{if(rec===me)hs({state:'listening'})};
+      me.onresult=e=>{if(rec!==me)return;for(let k=e.resultIndex;k<e.results.length;k++){const r=e.results[k];const txt=[...r].map(a=>a.transcript).join(' ');(r.isFinal?hf:hp)({text:txt,shown:r[0].transcript})}};
+      me.onend=()=>{if(rec===me)hs({state:'idle',reason:'stopped'})};
+      me.onerror=ev=>{if(rec!==me)return;hs({state:'error',reason:ev.error});if(ev.error==='not-allowed'||ev.error==='service-not-allowed')rej(new Error('not_granted'))};
+      try{me.start();res()}catch(err){rej(err)}
     })},
     stop(){try{rec&&rec.stop()}catch(e){}},
     onPartial(f){hp=f},onFinal(f){hf=f},onState(f){hs=f}
@@ -266,14 +268,20 @@ function initDictation(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
   D=makeD(SR);
   const live=()=>run&&run.mode==='say'&&run.listening&&!run.locked;
-  const upd=(e,strong)=>{if(!live())return;run.hear=e.text||'';const h=$('#heard');if(h)h.textContent=e.shown?'I heard: “'+e.shown+'”':'';if(judge(run.cur,run.hear,strong))sayWin()};
-  D.onPartial(e=>upd(e,true));D.onFinal(e=>upd(e,false));
-  D.onState(({state})=>{if(state==='idle'&&live()){
-    const m=$('#mic');m&&m.classList.remove('on');run.listening=false;
-    if(judge(run.cur,run.hear||'',false))sayWin();
-    else if(!run.hear){$('#hint').textContent="I didn't hear anything. Tap 🎤 and try again!"}
-    else sayNeed();
-  }});
+  const upd=(e,final)=>{if(!live())return;run.hear=e.text||'';const h=$('#heard');if(h)h.textContent=e.shown?'I heard: “'+e.shown+'”':'';
+    if(judge(run.cur,run.hear,!final))sayWin();else if(final)D.stop()};
+  D.onPartial(e=>upd(e,false));D.onFinal(e=>upd(e,true));
+  D.onState(({state,reason})=>{
+    if(!live())return;
+    if(state==='listening'){$('#hint').textContent='🎤 Say it now!';return}
+    if(state==='error'){run.err=reason;return}
+    if(state==='idle'){
+      const m=$('#mic');m&&m.classList.remove('on');run.listening=false;
+      if(judge(run.cur,run.hear||'',false))sayWin();
+      else if(!run.hear){$('#hint').textContent="I didn't hear anything. Tap 🎤 and try again!";const h=$('#heard');if(h)h.textContent=run.err?'(mic said: '+run.err+')':''}
+      else sayNeed();
+    }
+  });
 }
 const dots=()=>`<span class="dots">${run.queue.map((_,k)=>`<i class="${k<run.i?'dn':k===run.i?'cur':''}"></i>`).join('')}</span>`;
 
